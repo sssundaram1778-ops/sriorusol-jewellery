@@ -116,7 +116,7 @@ export default function Financers() {
   // Calculate total amounts for list tabs
   const activeFinancersTotalAmount = filteredFinancers
     .filter(f => (f.active_count || 0) > 0)
-    .reduce((sum, f) => sum + (parseFloat(f.active_amount) || parseFloat(f.total_amount) || 0), 0)
+    .reduce((sum, f) => sum + (parseFloat(f.active_amount) || 0), 0)
   const closedFinancersTotalAmount = filteredFinancers
     .filter(f => (f.closed_count || 0) > 0 || ((f.pledge_count || 0) > 0 && (f.active_count || 0) === 0))
     .reduce((sum, f) => sum + (parseFloat(f.closed_amount) || 0), 0)
@@ -421,7 +421,7 @@ export default function Financers() {
               <Landmark className={`w-7 h-7 ${isFirst ? 'text-blue-600' : 'text-purple-600'}`} />
             </div>
             <div>
-              <p className="text-3xl font-bold text-slate-800">{formatCurrency(allFinancersTotalAmount)}</p>
+              <p className="text-3xl font-bold text-slate-800">{formatCurrency(activeFinancersTotalAmount)}</p>
               <p className="text-sm text-slate-500">{filteredFinancers.length} {t('financers.totalFinancers')}</p>
             </div>
           </div>
