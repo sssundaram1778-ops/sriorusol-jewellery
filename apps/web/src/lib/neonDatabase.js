@@ -912,6 +912,24 @@ export const createAdditionalAmountRepledge = async (originalPledgeId, repledgeD
 // DASHBOARD STATS
 // ============================================
 
+// Active pledges: customer principal vs active financer debt (Financers page tally)
+export const getPledgeTally = async () => {
+  try {
+    return await sql`
+      SELECT p.id, p.pledge_no, p.customer_name, p.date,
+        COALESCE((SELECT SUM(a.amount) FROM pledge_amounts a WHERE a.pledge_id = p.id), 0) AS principal,
+        COALESCE((SELECT SUM(o.amount) FROM owner_repledges o WHERE o.pledge_id = p.id AND o.status = 'ACTIVE'), 0) AS debt,
+        (SELECT COUNT(*) FROM owner_repledges o WHERE o.pledge_id = p.id AND o.status = 'ACTIVE') AS debt_count
+      FROM pledges p
+      WHERE p.status = 'ACTIVE'
+      ORDER BY p.date DESC, p.pledge_no DESC
+    `
+  } catch (error) {
+    console.error('Error getting pledge tally:', error)
+    return null
+  }
+}
+
 export const getDashboardStats = async () => {
   const today = format(new Date(), 'yyyy-MM-dd')
   

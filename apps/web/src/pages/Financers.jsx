@@ -6,7 +6,7 @@ import * as dbFirst from '../lib/database'
 import * as dbSecond from '../lib/neonDatabaseSecond'
 import { useCategoryStore } from '../store/categoryStore'
 import { downloadFinancerPDF } from '../lib/pdfGenerator'
-import { Landmark, Search, ChevronRight, Calendar, Wallet, FileText, Download, X, ChevronLeft, Gem } from 'lucide-react'
+import { Landmark, Search, ChevronRight, Calendar, Wallet, FileText, Download, X, ChevronLeft, Gem, AlertTriangle } from 'lucide-react'
 import { format } from 'date-fns'
 import CategoryBadge from '../components/CategoryBadge'
 
@@ -25,16 +25,20 @@ export default function Financers() {
   const [exporting, setExporting] = useState(false)
   const [pledgeTab, setPledgeTab] = useState('ACTIVE') // 'ACTIVE', 'CLOSED', 'ALL'
   const [listTab, setListTab] = useState('ACTIVE') // Tab for financer list: 'ACTIVE', 'CLOSED', 'ALL'
+  const [tally, setTally] = useState(null) // active pledges: principal vs active financer debt
+  const [tallyView, setTallyView] = useState(null) // 'WITHOUT' | 'MISMATCH'
 
   useEffect(() => {
+    setTallyView(null)
     loadFinancers()
   }, [activeCategory])
 
   const loadFinancers = async () => {
     setIsLoading(true)
     try {
-      const list = await db.getFinancerList()
+      const [list, tallyRows] = await Promise.all([db.getFinancerList(), db.getPledgeTally()])
       setFinancers(list)
+      setTally(tallyRows)
     } catch (error) {
       console.error('Error loading financers:', error)
     } finally {
@@ -161,6 +165,96 @@ export default function Financers() {
       : closedPledges
 
   const isFirst = activeCategory === 'FIRST'
+
+  // Tally: total principal = with financer (debt) + without financer (principal) + mismatch (principal - debt)
+  const num = (v) => parseFloat(v) || 0
+  const sumOf = (rows, fn) => rows.reduce((sum, r) => sum + fn(r), 0)
+  const tallyRows = tally || []
+  const withFinancerRows = tallyRows.filter(r => num(r.debt_count) > 0)
+  const withoutFinancerRows = tallyRows.filter(r => num(r.debt_count) === 0)
+  const mismatchRows = withFinancerRows.filter(r => Math.round(num(r.principal)) !== Math.round(num(r.debt)))
+  const totalPrincipal = sumOf(tallyRows, r => num(r.principal))
+  const withFinancerAmount = sumOf(withFinancerRows, r => num(r.debt))
+  const withoutFinancerAmount = sumOf(withoutFinancerRows, r => num(r.principal))
+  const mismatchAmount = sumOf(mismatchRows, r => num(r.principal) - num(r.debt))
+  const financerListActiveAmount = sumOf(financers, f => num(f.active_amount))
+  // Cross-check with the financer list (a separate query) so a wrong tally shows instead of hiding
+  const tallyOk = Math.round(withFinancerAmount + withoutFinancerAmount + mismatchAmount) === Math.round(totalPrincipal) &&
+    Math.round(withFinancerAmount) === Math.round(financerListActiveAmount)
+  const formatSigned = (amount) => `${amount < 0 ? '−' : '+'} ${formatCurrency(Math.abs(amount))}`
+
+  // Tally list view: pledges without financer / with amount mismatch
+  if (tallyView) {
+    const isWithout = tallyView === 'WITHOUT'
+    const rows = isWithout ? withoutFinancerRows : mismatchRows
+    return (
+      <div className={`min-h-screen ${isFirst ? 'bg-blue-50' : 'bg-purple-50'} pb-20`}>
+        <div className={`${isFirst ? 'bg-blue-50 border-blue-200/50' : 'bg-purple-50 border-purple-200/50'} border-b`}>
+          <div className="px-4 py-3 flex items-center gap-3">
+            <button
+              onClick={() => setTallyView(null)}
+              className="w-10 h-10 rounded-full flex items-center justify-center hover:bg-slate-50 transition-colors"
+            >
+              <ChevronLeft className="w-6 h-6 text-slate-600" />
+            </button>
+            <div className="flex items-center gap-2">
+              <h1 className="text-lg font-bold text-slate-800">{isWithout ? 'Without financer' : 'Amount mismatch'}</h1>
+              <CategoryBadge showLabel={false} />
+            </div>
+          </div>
+        </div>
+
+        <div className="px-4 py-4 space-y-4">
+          <div className={`rounded-2xl p-5 text-white shadow-lg ${isWithout ? 'bg-gradient-to-br from-amber-500 to-amber-600' : 'bg-gradient-to-br from-rose-500 to-rose-600'}`}>
+            <div className="flex justify-between items-center">
+              <div>
+                <p className="text-white/70 text-sm">{isWithout ? 'Pledge amount' : 'Pledge − Debt'}</p>
+                <p className="text-3xl font-bold">{isWithout ? formatCurrency(withoutFinancerAmount) : formatSigned(mismatchAmount)}</p>
+              </div>
+              <div className="text-right">
+                <p className="text-white/70 text-sm">{t('financers.pledges')}</p>
+                <p className="text-2xl font-bold">{rows.length}</p>
+              </div>
+            </div>
+          </div>
+
+          {rows.length === 0 ? (
+            <div className="text-center py-16 bg-white rounded-2xl border border-slate-100">
+              <p className="text-slate-600 font-medium">{t('financers.noPledges')}</p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {rows.map((r) => (
+                <button
+                  key={r.id}
+                  onClick={() => navigate(`/pledge/${r.id}`)}
+                  className={`w-full bg-white rounded-xl p-4 flex items-center justify-between border border-slate-100 ${isFirst ? 'hover:border-blue-200' : 'hover:border-purple-200'} transition-all active:scale-[0.98] text-left`}
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold text-slate-800">{r.pledge_no || 'N/A'} <span className="text-xs font-normal text-slate-500">{formatDate(r.date)}</span></p>
+                    <p className="text-sm text-slate-500 truncate">{r.customer_name || '-'}</p>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <div className="text-right">
+                      {isWithout ? (
+                        <p className="font-bold text-slate-800">{formatCurrency(r.principal)}</p>
+                      ) : (
+                        <>
+                          <p className="text-xs text-slate-500">Pledge {formatCurrency(r.principal)} · Debt {formatCurrency(r.debt)}</p>
+                          <p className="font-bold text-rose-600">{formatSigned(num(r.principal) - num(r.debt))}</p>
+                        </>
+                      )}
+                    </div>
+                    <ChevronRight className="w-5 h-5 text-slate-300" />
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    )
+  }
   
   // If a financer is selected, show details view (mobile-friendly)
   if (selectedFinancer) {
@@ -414,18 +508,68 @@ export default function Financers() {
       </div>
 
       <div className="px-4 py-4 space-y-4">
-        {/* Stats Card */}
-        <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-sm">
-          <div className="flex items-center gap-4">
-            <div className={`w-14 h-14 ${isFirst ? 'bg-blue-50' : 'bg-purple-50'} rounded-xl flex items-center justify-center`}>
-              <Landmark className={`w-7 h-7 ${isFirst ? 'text-blue-600' : 'text-purple-600'}`} />
+        {/* Tally Card: total outstanding = with financer + without financer + mismatch */}
+        {tally ? (
+          <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-sm">
+            <div className="flex items-center gap-4 pb-3 border-b border-slate-100">
+              <div className={`w-14 h-14 ${isFirst ? 'bg-blue-50' : 'bg-purple-50'} rounded-xl flex items-center justify-center`}>
+                <Landmark className={`w-7 h-7 ${isFirst ? 'text-blue-600' : 'text-purple-600'}`} />
+              </div>
+              <div>
+                <p className="text-sm text-slate-500">Total outstanding (principal)</p>
+                <p className="text-3xl font-bold text-slate-800">{formatCurrency(totalPrincipal)}</p>
+                <p className="text-sm text-slate-500">{tallyRows.length} active pledges</p>
+              </div>
             </div>
-            <div>
-              <p className="text-3xl font-bold text-slate-800">{formatCurrency(activeFinancersTotalAmount)}</p>
-              <p className="text-sm text-slate-500">{filteredFinancers.length} {t('financers.totalFinancers')}</p>
+            <div className="divide-y divide-slate-100">
+              <div className="flex items-center justify-between py-3">
+                <div>
+                  <p className="font-semibold text-slate-800">With financer</p>
+                  <p className="text-xs text-slate-500">{withFinancerRows.length} pledges · {financers.filter(f => num(f.active_count) > 0).length} financers</p>
+                </div>
+                <p className="font-bold text-slate-800">{formatCurrency(withFinancerAmount)}</p>
+              </div>
+              <button onClick={() => setTallyView('WITHOUT')} className="w-full flex items-center justify-between py-3 text-left">
+                <div>
+                  <p className="font-semibold text-amber-600">Without financer</p>
+                  <p className="text-xs text-slate-500">{withoutFinancerRows.length} pledges</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <p className="font-bold text-amber-600">{formatCurrency(withoutFinancerAmount)}</p>
+                  <ChevronRight className="w-5 h-5 text-slate-300" />
+                </div>
+              </button>
+              <button onClick={() => setTallyView('MISMATCH')} className="w-full flex items-center justify-between py-3 text-left">
+                <div>
+                  <p className="font-semibold text-rose-600">Amount mismatch</p>
+                  <p className="text-xs text-slate-500">{mismatchRows.length} pledges · pledge − debt</p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <p className="font-bold text-rose-600">{formatSigned(mismatchAmount)}</p>
+                  <ChevronRight className="w-5 h-5 text-slate-300" />
+                </div>
+              </button>
+            </div>
+            <div className={`mt-1 rounded-xl px-3 py-2 text-xs font-semibold flex items-center gap-2 ${tallyOk ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`}>
+              {!tallyOk && <AlertTriangle className="w-4 h-4 flex-shrink-0" />}
+              <span>
+                {formatCurrency(withFinancerAmount)} + {formatCurrency(withoutFinancerAmount)} {formatSigned(mismatchAmount)} = {formatCurrency(withFinancerAmount + withoutFinancerAmount + mismatchAmount)} {tallyOk ? '✓' : '✗ does not tally'}
+              </span>
             </div>
           </div>
-        </div>
+        ) : (
+          <div className="bg-white rounded-2xl p-4 border border-slate-100 shadow-sm">
+            <div className="flex items-center gap-4">
+              <div className={`w-14 h-14 ${isFirst ? 'bg-blue-50' : 'bg-purple-50'} rounded-xl flex items-center justify-center`}>
+                <Landmark className={`w-7 h-7 ${isFirst ? 'text-blue-600' : 'text-purple-600'}`} />
+              </div>
+              <div>
+                <p className="text-3xl font-bold text-slate-800">{formatCurrency(activeFinancersTotalAmount)}</p>
+                <p className="text-sm text-slate-500">{filteredFinancers.length} {t('financers.totalFinancers')}</p>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Financers List */}
         <div>
