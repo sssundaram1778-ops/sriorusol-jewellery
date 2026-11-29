@@ -13,8 +13,32 @@ const isNative = () => {
   }
 }
 
-// Universal PDF save function - works on both web and native
+// Universal PDF save function - works on both web and native.
+// Phone / tablet: share menu (WhatsApp, Drive, Files...) - a plain download does nothing inside the installed app.
+// Laptop, or a share the device refuses: normal download. Returns true only when the file was downloaded.
+let saving = false // a second tap while the share menu is open does nothing
 const savePDF = async (doc, filename) => {
+  if (saving) return false
+  saving = true
+  try {
+    return await handOverPDF(doc, filename)
+  } finally {
+    saving = false
+  }
+}
+
+const handOverPDF = async (doc, filename) => {
+  if (!isNative() && matchMedia('(pointer: coarse)').matches) {
+    const file = new File([doc.output('arraybuffer')], filename, { type: 'application/pdf' })
+    if (navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title: filename })
+        return false
+      } catch (e) {
+        if (e?.name === 'AbortError') return false // the share menu was closed
+      }
+    }
+  }
   if (isNative()) {
     // For Android APK: Use JavaScript interface to native code
     try {
@@ -284,7 +308,7 @@ export const generatePledgePDF = (pledge, language = 'en') => {
     doc.text('LOAN DETAILS', margin + 8, yPos + 7)
     yPos += 14
     
-    const totals = calculatePledgeTotals(pledge.amounts)
+    const totals = pledge.breakdown ? pledge : calculatePledgeTotals(pledge.amounts) // screen totals (closed = to close date)
     
     const amountHeaders = [['Date', 'Type', 'Principal', 'Rate', 'Months', 'Interest', 'Total']]
     const amountRows = totals.breakdown.map(amt => [
@@ -463,7 +487,7 @@ export const generatePledgePDF = (pledge, language = 'en') => {
 
 export const downloadPledgePDF = async (pledge, language = 'en') => {
   const doc = generatePledgePDF(pledge, language)
-  await savePDF(doc, `Pledge-${pledge.pledge_no}.pdf`)
+  return savePDF(doc, `Pledge-${pledge.pledge_no}.pdf`)
 }
 
 export const printPledgePDF = (pledge, language = 'en') => {
@@ -654,7 +678,7 @@ export const downloadFinancerPDF = async (financerName, financerPlace, pledges) 
   doc.text('Sri Orusol Jeweller', pageWidth / 2, footerY, { align: 'center' })
   doc.text(`Page 1 of 1`, pageWidth - margin, footerY, { align: 'right' })
   
-  await savePDF(doc, `${financerName.replace(/[^a-zA-Z0-9]/g, '_')}_Report.pdf`)
+  return savePDF(doc, `${financerName.replace(/[^a-zA-Z0-9]/g, '_')}_Report.pdf`)
 }
 
 // Export all pledges to PDF - Professional Modern Layout (matching Financer PDF style)
@@ -837,5 +861,5 @@ export const downloadAllPledgesPDF = async (pledges, reportTitle = 'All Pledges'
   doc.text(`Total: ${pledges.length} records`, pageWidth - margin, footerY, { align: 'right' })
   
   const filename = reportTitle.replace(/\s+/g, '_')
-  await savePDF(doc, `${filename}_Report_${format(new Date(), 'yyyy-MM-dd')}.pdf`)
+  return savePDF(doc, `${filename}_Report_${format(new Date(), 'yyyy-MM-dd')}.pdf`)
 }

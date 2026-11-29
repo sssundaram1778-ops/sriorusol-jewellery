@@ -230,8 +230,7 @@ export default function Pledge() {
         return
       }
       
-      downloadAllPledgesPDF(pledgesToExport, reportTitle)
-      toast.success('PDF downloaded successfully')
+      if (await downloadAllPledgesPDF(pledgesToExport, reportTitle)) toast.success('PDF downloaded successfully')
     } catch (error) {
       console.error('Export error:', error)
       toast.error('Failed to export PDF')

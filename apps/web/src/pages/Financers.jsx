@@ -76,7 +76,7 @@ export default function Financers() {
   }
 
   // Export selected financer data to PDF based on current tab
-  const exportSelectedFinancerToPDF = () => {
+  const exportSelectedFinancerToPDF = async () => {
     if (!selectedFinancer || filteredPledges.length === 0) {
       toast.error(t('export.selectFinancerFirst'))
       return
@@ -90,8 +90,7 @@ export default function Financers() {
         : pledgeTab === 'CLOSED' 
           ? ' (Closed)' 
           : ' (All)'
-      downloadFinancerPDF(selectedFinancer.name + tabSuffix, selectedFinancer.place, filteredPledges)
-      toast.success(t('export.success'))
+      if (await downloadFinancerPDF(selectedFinancer.name + tabSuffix, selectedFinancer.place, filteredPledges)) toast.success(t('export.success'))
     } catch (error) {
       console.error('Export error:', error)
       toast.error(t('export.error'))

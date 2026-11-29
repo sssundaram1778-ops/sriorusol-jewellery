@@ -69,10 +69,13 @@ export default function PledgeDetails() {
     return () => clearCurrentPledge()
   }, [id, fetchPledgeById, clearCurrentPledge])
 
-  const handleDownloadPDF = () => {
-    if (currentPledge) {
-      downloadPledgePDF(currentPledge, i18n.language)
-      toast.success(t('messages.pdfDownloaded'))
+  const handleDownloadPDF = async () => {
+    if (!currentPledge) return
+    try {
+      if (await downloadPledgePDF(currentPledge, i18n.language)) toast.success(t('messages.pdfDownloaded'))
+    } catch (error) {
+      console.error('PDF error:', error)
+      toast.error(t('export.error'))
     }
   }
 
